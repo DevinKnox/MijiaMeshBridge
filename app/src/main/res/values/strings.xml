@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">米家Mesh桥接</string>
+    <string name="module_description">本地BLE Mesh语音桥接模块：让离线BLE Mesh灯具响应语音控制并支持慢语速停顿延长，其他设备与日常语音原样直通。</string>
+</resources>

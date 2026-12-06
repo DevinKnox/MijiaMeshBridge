@@ -1,0 +1,65 @@
+name: Build Debug APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 构建并校验 Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 配置 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 运行单元测试并构建 Debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: 校验 APK 产物并整理输出
+        run: |
+          mkdir -p dist
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="dist/MijiaMeshBridge-debug.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          ls -lh "$APK_OUT"
+          sha256sum "$APK_OUT"
+          AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$AAPT2" dump badging "$APK_OUT" | grep -E '^(package:|application-label:|sdkVersion:|targetSdkVersion:)'
+          unzip -l "$APK_OUT" | grep -E '(assets/xposed_init|classes.*\.dex)'
+          echo "xposed_init=$(unzip -p "$APK_OUT" assets/xposed_init)"
+
+      - name: 上传 APK 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: MijiaMeshBridge-debug-apk
+          path: dist/MijiaMeshBridge-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 发布 Release 附件
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MijiaMeshBridge-debug.apk

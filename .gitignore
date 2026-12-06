@@ -1,0 +1,26 @@
+# 个人待办与笔记
+TODO.md
+
+# Gradle 与构建产物
+.gradle/
+.kotlin/
+build/
+app/build/
+*/build/
+captures/
+
+# 本地环境与 IDE 配置
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+
+# Android 与系统临时产物
+*.apk
+*.ap_
+*.aab
+*.dex
+*.hprof
+.DS_Store
+Thumbs.db
