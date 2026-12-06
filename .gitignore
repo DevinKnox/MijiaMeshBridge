@@ -1,6 +1,12 @@
 # 个人待办与笔记
 TODO.md
 
+# 签名密钥文件
+*.jks
+*.keystore
+*.p12
+signing.properties
+
 # Gradle 与构建产物
 .gradle/
 .kotlin/

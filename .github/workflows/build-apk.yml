@@ -1,4 +1,4 @@
-name: Build Release APK
+name: Build & Release APK
 
 on:
   push:
@@ -10,6 +10,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选：填写发布标签（如 v1.0.0）并发布到 GitHub Releases，留空则仅构建产物'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -22,6 +28,8 @@ jobs:
     steps:
       - name: 检出仓库代码
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: 配置 JDK 17
         uses: actions/setup-java@v5
@@ -32,6 +40,51 @@ jobs:
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
 
+      - name: 解析构建版本与发布模式
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TARGET_TAG="${{ github.ref_name }}"
+            SHOULD_RELEASE="true"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TARGET_TAG="${{ inputs.release_tag }}"
+            SHOULD_RELEASE="true"
+          else
+            TARGET_TAG=""
+            SHOULD_RELEASE="false"
+          fi
+
+          IS_PRERELEASE="false"
+          if [ -n "$TARGET_TAG" ]; then
+            VER_RAW="${TARGET_TAG#v}"
+            VER_RAW="${VER_RAW#V}"
+            APP_VERSION_NAME="$VER_RAW"
+            if [[ "$VER_RAW" == *-* ]]; then
+              IS_PRERELEASE="true"
+            fi
+            CORE_VER="${VER_RAW%%-*}"
+            if [[ "$CORE_VER" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              APP_VERSION_CODE=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            else
+              APP_VERSION_CODE="1"
+            fi
+            APK_FILENAME="MijiaMeshBridge-${TARGET_TAG}-release.apk"
+          else
+            APP_VERSION_NAME="1.0.0"
+            APP_VERSION_CODE="1"
+            APK_FILENAME="MijiaMeshBridge-release.apk"
+          fi
+
+          {
+            echo "TARGET_TAG=$TARGET_TAG"
+            echo "SHOULD_RELEASE=$SHOULD_RELEASE"
+            echo "IS_PRERELEASE=$IS_PRERELEASE"
+            echo "APP_VERSION_NAME=$APP_VERSION_NAME"
+            echo "APP_VERSION_CODE=$APP_VERSION_CODE"
+            echo "APK_FILENAME=$APK_FILENAME"
+          } >> "$GITHUB_ENV"
+          echo "Release模式=${SHOULD_RELEASE}, Tag=${TARGET_TAG}, 版本=${APP_VERSION_NAME}(${APP_VERSION_CODE})"
+
       - name: 准备 Release 签名密钥（可选）
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -39,8 +92,10 @@ jobs:
           if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
             echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=official" >> "$GITHUB_ENV"
             echo "使用仓库 Secrets 中的正式 Release 签名密钥"
           else
+            echo "SIGNING_MODE=debug-fallback" >> "$GITHUB_ENV"
             echo "未配置 RELEASE_KEYSTORE_BASE64，回退使用默认调试签名以便直接安装"
           fi
 
@@ -57,10 +112,14 @@ jobs:
         run: |
           mkdir -p dist
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          APK_OUT="dist/MijiaMeshBridge-release.apk"
+          APK_OUT="dist/${APK_FILENAME}"
           cp "$APK_SRC" "$APK_OUT"
           ls -lh "$APK_OUT"
-          sha256sum "$APK_OUT"
+          APK_SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          (cd dist && sha256sum "${APK_FILENAME}" > "${APK_FILENAME}.sha256")
+          echo "APK_SHA256=$APK_SHA256" >> "$GITHUB_ENV"
+          echo "SHA256=$APK_SHA256"
+
           BUILD_TOOLS_DIR=$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           AAPT2="${BUILD_TOOLS_DIR}/aapt2"
           APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
@@ -69,7 +128,11 @@ jobs:
             echo "ERROR: release APK is debuggable"
             exit 1
           fi
-          "$APKSIGNER" verify --print-certs "$APK_OUT"
+          VERIFY_OUT=$("$APKSIGNER" verify --print-certs "$APK_OUT")
+          echo "$VERIFY_OUT"
+          CERT_SHA256=$(echo "$VERIFY_OUT" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}')
+          echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
+
           unzip -l "$APK_OUT" | grep -E '(assets/xposed_init|classes.*\.dex)'
           echo "xposed_init=$(unzip -p "$APK_OUT" assets/xposed_init)"
           unzip -p "$APK_OUT" 'classes*.dex' | grep -a -q 'Ldev/devinknox/mijiameshbridge/BridgeEntry;' || {
@@ -82,12 +145,34 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MijiaMeshBridge-release-apk
-          path: dist/MijiaMeshBridge-release.apk
+          path: |
+            dist/${{ env.APK_FILENAME }}
+            dist/${{ env.APK_FILENAME }}.sha256
           if-no-files-found: error
           retention-days: 30
 
-      - name: 发布 Release 附件
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: 生成 Release 更新说明
+        if: env.SHOULD_RELEASE == 'true'
+        run: |
+          python3 .github/scripts/generate_release_notes.py \
+            --tag "${TARGET_TAG}" \
+            --apk "dist/${APK_FILENAME}" \
+            --sha256 "${APK_SHA256}" \
+            --cert-sha256 "${CERT_SHA256}" \
+            --changelog CHANGELOG.md \
+            --repo "${{ github.repository }}" \
+            --signing-mode "${SIGNING_MODE}" \
+            --output dist/RELEASE_NOTES.md
+
+      - name: 发布到 GitHub Releases
+        if: env.SHOULD_RELEASE == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/MijiaMeshBridge-release.apk
+          tag_name: ${{ env.TARGET_TAG }}
+          name: 米家Mesh桥接 ${{ env.TARGET_TAG }}
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          make_latest: ${{ env.IS_PRERELEASE != 'true' }}
+          files: |
+            dist/${{ env.APK_FILENAME }}
+            dist/${{ env.APK_FILENAME }}.sha256

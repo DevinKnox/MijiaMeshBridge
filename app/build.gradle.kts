@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-fun readSigningOpt(key: String): String {
+fun readBuildOpt(key: String): String {
     return (providers.gradleProperty(key).orNull ?: System.getenv(key)).orEmpty().trim()
 }
 
@@ -16,8 +16,8 @@ android {
         applicationId = "dev.devinknox.mijiameshbridge"
         minSdk = 31
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = readBuildOpt("APP_VERSION_CODE").toIntOrNull() ?: 1
+        versionName = readBuildOpt("APP_VERSION_NAME").ifEmpty { "1.0.0" }
     }
 
     buildFeatures {
@@ -26,14 +26,14 @@ android {
 
     signingConfigs {
         create("release") {
-            val storePath = readSigningOpt("RELEASE_KEYSTORE_PATH")
+            val storePath = readBuildOpt("RELEASE_KEYSTORE_PATH")
             if (storePath.isNotEmpty()) {
                 val ksFile = file(storePath)
                 if (ksFile.isFile) {
                     storeFile = ksFile
-                    storePassword = readSigningOpt("RELEASE_KEYSTORE_PASSWORD")
-                    keyAlias = readSigningOpt("RELEASE_KEY_ALIAS")
-                    keyPassword = readSigningOpt("RELEASE_KEY_PASSWORD")
+                    storePassword = readBuildOpt("RELEASE_KEYSTORE_PASSWORD")
+                    keyAlias = readBuildOpt("RELEASE_KEY_ALIAS")
+                    keyPassword = readBuildOpt("RELEASE_KEY_PASSWORD")
                 }
             }
         }
