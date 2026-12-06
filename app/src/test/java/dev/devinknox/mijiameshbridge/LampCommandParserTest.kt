@@ -144,4 +144,107 @@ class LampCommandParserTest {
         assertFalse(BridgeProtocol.isValidDid("abc123"))
         assertFalse(BridgeProtocol.isValidDid(""))
     }
+
+    @Test
+    fun `night light homophones and mode aliases are intercepted`() {
+        val nightMode = LampCommandParser.parseAll("卧室灯调到夜光模式", null)
+        assertEquals(1, nightMode.size)
+        assertEquals("mode", nightMode[0].cmd)
+        assertEquals(5, nightMode[0].value)
+        assertTrue(nightMode[0].turnOnFirst)
+        assertEquals("好的，已切换到月光模式", nightMode[0].replyText)
+
+        val standaloneNight = LampCommandParser.parseAll("夜光模式", null)
+        assertEquals(1, standaloneNight.size)
+        assertEquals("mode", standaloneNight[0].cmd)
+        assertEquals(5, standaloneNight[0].value)
+
+        val chainedNight = LampCommandParser.parseAll("卧室灯调到夜光模式亮度调到30%", null)
+        assertEquals(2, chainedNight.size)
+        assertEquals("mode", chainedNight[0].cmd)
+        assertEquals(5, chainedNight[0].value)
+        assertTrue(chainedNight[0].turnOnFirst)
+        assertEquals("brightness", chainedNight[1].cmd)
+        assertEquals(30, chainedNight[1].value)
+        assertFalse(chainedNight[1].turnOnFirst)
+
+        assertEquals(8, LampCommandParser.parseAll("卧室灯调到观影模式", null)[0].value)
+        assertEquals(10, LampCommandParser.parseAll("卧室灯办公模式", null)[0].value)
+        assertEquals(14, LampCommandParser.parseAll("卧室灯日落模式", null)[0].value)
+        assertEquals(15, LampCommandParser.parseAll("卧室灯伴眠模式", null)[0].value)
+    }
+
+    @Test
+    fun `colloquial on off and shared dimension pairs work cleanly`() {
+        for (q in listOf("关闭夜光模式", "把卧室灯关了", "卧室灯关一下", "关上卧室灯")) {
+            val res = LampCommandParser.parseAll(q, null)
+            assertEquals("Expected off for: $q", 1, res.size)
+            assertEquals("Expected off cmd for: $q", "off", res[0].cmd)
+        }
+
+        for (q in listOf("开启卧室灯", "把卧室灯开了", "卧室灯开一下")) {
+            val res = LampCommandParser.parseAll(q, null)
+            assertEquals("Expected on for: $q", 1, res.size)
+            assertEquals("Expected on cmd for: $q", "on", res[0].cmd)
+        }
+
+        val onAndBright = LampCommandParser.parseAll("开启卧室灯亮度调到80%", null)
+        assertEquals(2, onAndBright.size)
+        assertEquals("on", onAndBright[0].cmd)
+        assertEquals("brightness", onAndBright[1].cmd)
+        assertEquals(80, onAndBright[1].value)
+        assertFalse(onAndBright[1].turnOnFirst)
+
+        val shared1 = LampCommandParser.parseAll("亮度和色温都调到100%", null)
+        assertEquals(2, shared1.size)
+        assertEquals("brightness", shared1[0].cmd)
+        assertEquals(100, shared1[0].value)
+        assertTrue(shared1[0].turnOnFirst)
+        assertEquals("colortemp", shared1[1].cmd)
+        assertEquals(6500, shared1[1].value)
+        assertFalse(shared1[1].turnOnFirst)
+
+        val shared2 = LampCommandParser.parseAll("卧室灯色温和亮度都调到50%", null)
+        assertEquals(2, shared2.size)
+        assertEquals("colortemp", shared2[0].cmd)
+        assertEquals(4600, shared2[0].value)
+        assertEquals("brightness", shared2[1].cmd)
+        assertEquals(50, shared2[1].value)
+
+        val sharedMax = LampCommandParser.parseAll("卧室灯亮度和色温都调到最高", null)
+        assertEquals(2, sharedMax.size)
+        assertEquals("brightness", sharedMax[0].cmd)
+        assertEquals(100, sharedMax[0].value)
+        assertEquals("colortemp", sharedMax[1].cmd)
+        assertEquals(6500, sharedMax[1].value)
+    }
+
+    @Test
+    fun `brightness extremes relative regressions and warmth isolation hold`() {
+        val warmth = LampCommandParser.parseAll("卧室灯温暖度调到80%", null)
+        assertEquals(1, warmth.size)
+        assertEquals("colortemp", warmth[0].cmd)
+        assertEquals(3460, warmth[0].value)
+
+        val maxB = LampCommandParser.parseAll("卧室灯亮度调到最大", null)
+        assertEquals(1, maxB.size)
+        assertEquals("brightness", maxB[0].cmd)
+        assertEquals(100, maxB[0].value)
+
+        val minB = LampCommandParser.parseAll("卧室灯调到最低亮度", null)
+        assertEquals(1, minB.size)
+        assertEquals("brightness", minB[0].cmd)
+        assertEquals(1, minB[0].value)
+
+        val relDown = LampCommandParser.parseAll("灯光亮度降低百分之十", null)
+        assertEquals(1, relDown.size)
+        assertEquals("brightness_down", relDown[0].cmd)
+
+        val absAfterRelVerb = LampCommandParser.parseAll("卧室灯亮度调低到20%", null)
+        assertEquals(1, absAfterRelVerb.size)
+        assertEquals("brightness", absAfterRelVerb[0].cmd)
+        assertEquals(20, absAfterRelVerb[0].value)
+
+        assertTrue(LampCommandParser.parseAll("空调开启睡眠模式", null).isEmpty())
+    }
 }

@@ -10,6 +10,10 @@
 -keep class dev.devinknox.mijiameshbridge.BridgeProtocol { *; }
 -keep class dev.devinknox.mijiameshbridge.LampCommandParser { *; }
 -keep class dev.devinknox.mijiameshbridge.LampCommandParser$** { *; }
+-keep class dev.devinknox.mijiameshbridge.voice.model.** { *; }
+-keep class dev.devinknox.mijiameshbridge.voice.VoiceConfigStore { *; }
+-keep class dev.devinknox.mijiameshbridge.voice.VoiceCommandEngine { *; }
+-keep class dev.devinknox.mijiameshbridge.voice.VoiceCommandEngine$** { *; }
 
 # 忽略 compileOnly 的 Xposed API 与隐藏系统 API 告警
 -dontwarn de.robv.android.xposed.**

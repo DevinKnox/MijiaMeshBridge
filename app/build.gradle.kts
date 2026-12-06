@@ -16,8 +16,8 @@ android {
         applicationId = "dev.devinknox.mijiameshbridge"
         minSdk = 31
         targetSdk = 34
-        versionCode = readBuildOpt("APP_VERSION_CODE").toIntOrNull() ?: 1
-        versionName = readBuildOpt("APP_VERSION_NAME").ifEmpty { "1.0.0" }
+        versionCode = readBuildOpt("APP_VERSION_CODE").toIntOrNull() ?: 10100
+        versionName = readBuildOpt("APP_VERSION_NAME").ifEmpty { "1.1.0" }
     }
 
     buildFeatures {
@@ -82,4 +82,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

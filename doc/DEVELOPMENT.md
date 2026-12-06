@@ -54,16 +54,23 @@
 | `BridgeEntry.kt` | 米家 / 小爱 | LSPosed 入口，按包名路由 Hook |
 | `BridgeProtocol.kt` | 共用 | 协议常量、UUID、格式校验工具与 8 字节帧编码（不含个人设备 ID 与密钥） |
 | `MijiaHook.kt` | 米家 | 两跳转发、UID 鉴权、目标设备自动识别/token 动态读取与 Flow BLE 执行管线 |
-| `LampCommandParser.kt` | 小爱 | 多指令拆分、`turnOnFirst` 去重、纯色温独立触发、屏幕/百科/异房间过滤 |
-| `XiaoAiHook.kt` | 小爱 | 拦截离线与网页搜索指令、会话去重、Flow 顺序执行与合并 TTS 播报 |
-| `XiaoAiVadHook.kt` | 小爱 | 5 处慢语速 VAD Hook 与实时配置刷新 |
-| `BridgeConfigProvider.kt` | 本模块 | 向小爱、米家与自身导出只读 VAD 及目标设备配置（带 UID 白名单） |
-| `data/BridgeRepository.kt` | 本模块 | `ContentResolver` IPC 与 `SharedPreferences` `callbackFlow` 封装 |
-| `ui/BridgeUiState.kt` | 本模块 | `@Immutable` 状态模型与亮度/色温/模式/VAD 预设清单 |
-| `ui/BridgeViewModel.kt` | 本模块 | UDF 状态流、`Channel` + `flatMapConcat` 串行控灯与滑块草稿保护 |
-| `ui/BridgeScreen.kt` | 本模块 | Stateless Material 3 Compose 页面（含常规/大字体预览） |
+| `LampCommandParser.kt` | 小爱 | 语音解析兼容门面，委托给配置驱动的 `VoiceCommandEngine` |
+| `voice/model/VoiceCommandConfig.kt` | 共用 | 语音指令/词表不可变配置模型与 JSON 编解码校验器（`VoiceCommandConfigCodec`） |
+| `voice/VoiceConfigStore.kt` | 共用 | 打包模板 `voice_commands_default.json` 加载、`filesDir/voice_commands.json` 原子读写 |
+| `voice/VoiceCommandEngine.kt` | 小爱 / 本模块 | 配置驱动语音指令解析引擎（支持单动作/组合宏/正则/试测） |
+| `XiaoAiHook.kt` | 小爱 | 拦截离线与网页搜索指令、会话去重、配置版本号热同步与合并 TTS 播报 |
+| `XiaoAiVadHook.kt` | 小爱 | 5 处慢语速 VAD Hook 与实时配置/规则版本号刷新 |
+| `BridgeConfigProvider.kt` | 本模块 | 向小爱、米家与自身导出只读 VAD、语音规则 JSON 及目标设备配置（带 UID 白名单） |
+| `data/BridgeRepository.kt` | 本模块 | 纯设备控灯与设备配置的 `ContentResolver` IPC / `SharedPreferences` 封装 |
+| `ui/BridgeUiState.kt` | 本模块 | 纯控灯页 `@Immutable` 状态模型与亮度/色温/模式预设清单 |
+| `ui/BridgeViewModel.kt` | 本模块 | 纯控灯页 UDF 状态流、`Channel` + `flatMapConcat` 串行控灯与滑块草稿保护 |
+| `ui/BridgeScreen.kt` | 本模块 | 纯控灯主页面（含顶部「语音中心」二级入口） |
+| `voice/data/VoiceRepository.kt` | 本模块 | 语音子域仓库（VAD、指令配置、SAF 导入/导出、模拟试测） |
+| `voice/ui/VoiceUiState.kt` | 本模块 | 语音中心 `@Immutable` 状态模型与 VAD 预设清单 |
+| `voice/ui/VoiceViewModel.kt` | 本模块 | 语音中心 UDF 状态流与规则/词表/JSON/VAD 编辑状态管理 |
+| `voice/ui/VoiceScreen.kt` / `VoiceDialogs.kt` | 本模块 | 独立语音中心二级页面（试测沙盒、规则增删改与组合宏、词表、JSON 导入导出、VAD） |
 | `ui/theme/Theme.kt` | 本模块 | 深色主题配色与语义色 |
-| `MainActivity.kt` | 本模块 | Edge-to-Edge 宿主页面 |
+| `MainActivity.kt` | 本模块 | Edge-to-Edge 宿主页面，按页面状态切换 `BridgeRoute` 与 `VoiceRoute` |
 
 ---
 

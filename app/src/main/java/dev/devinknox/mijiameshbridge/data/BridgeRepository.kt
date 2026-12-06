@@ -111,32 +111,6 @@ class BridgeRepository(
             emit(BridgeCommandExecution.Completed(request, executeCommand(request)))
         }.flowOn(ioDispatcher)
 
-    fun observeVadConfig(): Flow<BridgeConfigProvider.VadConfig> =
-        callbackFlow {
-            val prefs = appContext.getSharedPreferences(
-                BridgeConfigProvider.PREFS_NAME,
-                Context.MODE_PRIVATE
-            )
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == null || key in VAD_PREF_KEYS) {
-                    trySend(BridgeConfigProvider.loadVadConfig(appContext))
-                }
-            }
-            prefs.registerOnSharedPreferenceChangeListener(listener)
-            trySend(BridgeConfigProvider.loadVadConfig(appContext))
-            awaitClose {
-                prefs.unregisterOnSharedPreferenceChangeListener(listener)
-            }
-        }.flowOn(ioDispatcher)
-
-    suspend fun saveVadConfig(
-        enabled: Boolean,
-        tailMs: Int,
-        headMs: Int = BridgeConfigProvider.DEFAULT_VAD_HEAD_MS
-    ) = withContext(ioDispatcher) {
-        BridgeConfigProvider.saveVadConfig(appContext, enabled, tailMs, headMs)
-    }
-
     fun observeDeviceConfig(): Flow<BridgeConfigProvider.DeviceConfig> =
         callbackFlow {
             val prefs = appContext.getSharedPreferences(
@@ -165,11 +139,6 @@ class BridgeRepository(
     }
 
     private companion object {
-        val VAD_PREF_KEYS = setOf(
-            BridgeConfigProvider.KEY_VAD_ENABLED,
-            BridgeConfigProvider.KEY_VAD_TAIL_MS,
-            BridgeConfigProvider.KEY_VAD_HEAD_MS
-        )
         val DEVICE_PREF_KEYS = setOf(
             BridgeConfigProvider.KEY_TARGET_DID,
             BridgeConfigProvider.KEY_TARGET_MAC,

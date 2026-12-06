@@ -1,7 +1,6 @@
 package dev.devinknox.mijiameshbridge.ui
 
 import androidx.compose.runtime.Immutable
-import dev.devinknox.mijiameshbridge.BridgeConfigProvider
 
 @Immutable
 data class ColorTempPreset(
@@ -13,13 +12,6 @@ data class ColorTempPreset(
 data class ModePreset(
     val label: String,
     val code: Int
-)
-
-@Immutable
-data class VadPreset(
-    val label: String,
-    val enabled: Boolean,
-    val tailMs: Int
 )
 
 @Immutable
@@ -38,10 +30,7 @@ data class BridgeUiState(
     val targetModel: String = "",
     val isManualDeviceConfig: Boolean = false,
     val brightnessPercent: Int = 60,
-    val colorTempKelvin: Int = 4500,
-    val vadEnabled: Boolean = BridgeConfigProvider.DEFAULT_VAD_ENABLED,
-    val vadTailMs: Int = BridgeConfigProvider.DEFAULT_VAD_TAIL_MS,
-    val vadHeadMs: Int = BridgeConfigProvider.DEFAULT_VAD_HEAD_MS
+    val colorTempKelvin: Int = 4500
 )
 
 object BridgePresets {
@@ -58,12 +47,5 @@ object BridgePresets {
         ModePreset("日光模式", 4),
         ModePreset("阅读模式", 9),
         ModePreset("温馨模式", 7)
-    )
-
-    val vadPresets: List<VadPreset> = listOf(
-        VadPreset("关闭(默认)", false, 500),
-        VadPreset("1.2秒", true, 1200),
-        VadPreset("1.6秒", true, 1600),
-        VadPreset("2.2秒", true, 2200)
     )
 }

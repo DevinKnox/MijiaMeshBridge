@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -45,10 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -63,19 +58,20 @@ import dev.devinknox.mijiameshbridge.ui.theme.MijiaMeshBridgeTheme
 import dev.devinknox.mijiameshbridge.ui.theme.StatusSuccess
 import dev.devinknox.mijiameshbridge.ui.theme.StatusSuccessContainer
 import dev.devinknox.mijiameshbridge.ui.theme.WarmAmber
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
 fun BridgeRoute(
     viewModel: BridgeViewModel,
+    onOpenVoiceCenter: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     BridgeScreen(
         uiState = uiState,
+        onOpenVoiceCenter = onOpenVoiceCenter,
         onPingClick = viewModel::ping,
         onDisconnectClick = viewModel::disconnect,
         onPowerCommand = { label, cmd -> viewModel.sendCommand(label = label, cmd = cmd, turnOnFirst = false) },
@@ -88,7 +84,6 @@ fun BridgeRoute(
         onModePresetClick = { mode ->
             viewModel.sendCommand(label = mode.label, cmd = "mode", value = mode.code, turnOnFirst = true)
         },
-        onVadPresetClick = viewModel::selectVadPreset,
         onSaveDeviceConfig = viewModel::saveDeviceConfig,
         onResetDeviceConfig = viewModel::resetDeviceToAutoDiscover,
         modifier = modifier
@@ -98,6 +93,7 @@ fun BridgeRoute(
 @Composable
 fun BridgeScreen(
     uiState: BridgeUiState,
+    onOpenVoiceCenter: () -> Unit,
     onPingClick: () -> Unit,
     onDisconnectClick: () -> Unit,
     onPowerCommand: (label: String, cmd: String) -> Unit,
@@ -108,7 +104,6 @@ fun BridgeScreen(
     onColorTempCommit: () -> Unit,
     onColorTempPresetClick: (ColorTempPreset) -> Unit,
     onModePresetClick: (ModePreset) -> Unit,
-    onVadPresetClick: (VadPreset) -> Unit,
     onSaveDeviceConfig: (did: String, mac: String) -> Unit,
     onResetDeviceConfig: () -> Unit,
     modifier: Modifier = Modifier
@@ -138,7 +133,8 @@ fun BridgeScreen(
         topBar = {
             BridgeTopBar(
                 connected = uiState.connected,
-                coreReady = uiState.coreReady
+                coreReady = uiState.coreReady,
+                onOpenVoiceCenter = onOpenVoiceCenter
             )
         }
     ) { innerPadding ->
@@ -197,14 +193,6 @@ fun BridgeScreen(
                 item(key = "preset_modes") {
                     PresetModesCard(onModePresetClick = onModePresetClick)
                 }
-                item(key = "xiaoai_vad") {
-                    XiaoAiVadCard(
-                        vadEnabled = uiState.vadEnabled,
-                        vadTailMs = uiState.vadTailMs,
-                        vadHeadMs = uiState.vadHeadMs,
-                        onVadPresetClick = onVadPresetClick
-                    )
-                }
             }
         }
     }
@@ -214,6 +202,7 @@ fun BridgeScreen(
 private fun BridgeTopBar(
     connected: Boolean?,
     coreReady: Boolean?,
+    onOpenVoiceCenter: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -227,7 +216,7 @@ private fun BridgeTopBar(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -270,7 +259,21 @@ private fun BridgeTopBar(
                         text = badgeLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = badgeContent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenVoiceCenter,
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                ) {
+                    Text(
+                        text = "语音中心",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
                     )
                 }
             }
@@ -729,177 +732,6 @@ private fun PresetModesCard(
     }
 }
 
-@Composable
-private fun XiaoAiVadCard(
-    vadEnabled: Boolean,
-    vadTailMs: Int,
-    vadHeadMs: Int,
-    onVadPresetClick: (VadPreset) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    SectionCard(
-        title = "小爱慢语速停顿防截断 (VAD)",
-        subtitle = "切换小爱同学尾静音判定时长（下次语音唤醒直接生效，无需重启小爱）",
-        modifier = modifier
-    ) {
-        val summaryText = if (vadEnabled) {
-            val tailSec = String.format(Locale.US, "%.1f", vadTailMs / 1000.0)
-            val headSec = vadHeadMs / 1000
-            "当前策略：本地 VAD · 尾静音 ${tailSec}s · 起说等待 ${headSec}s"
-        } else {
-            "当前策略：系统默认 VAD（未延长停顿）"
-        }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = summaryText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        val rows = BridgePresets.vadPresets.chunked(2)
-        Column(
-            modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            rows.forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    rowItems.forEach { preset ->
-                        val isSelected = if (!vadEnabled) {
-                            !preset.enabled
-                        } else {
-                            preset.enabled && preset.tailMs == vadTailMs
-                        }
-                        val btnModifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .semantics {
-                                selected = isSelected
-                                role = Role.RadioButton
-                            }
-                        if (isSelected) {
-                            Button(
-                                onClick = { onVadPresetClick(preset) },
-                                modifier = btnModifier,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    text = preset.label,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { onVadPresetClick(preset) },
-                                modifier = btnModifier,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text(
-                                    text = preset.label,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionCard(
-    title: String,
-    subtitle: String? = null,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (subtitle != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun FilledActionButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Text(
-            text = label,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun TelemetryBadge(
-    label: String,
-    monospace: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
 @Preview(name = "Default Dark", showBackground = true, backgroundColor = 0xFF0B0F17)
 @Composable
 private fun BridgeScreenPreview() {
@@ -917,6 +749,7 @@ private fun BridgeScreenPreview() {
                 lastFrameHex = "0202030294110000",
                 lastElapsedMs = 216L
             ),
+            onOpenVoiceCenter = {},
             onPingClick = {},
             onDisconnectClick = {},
             onPowerCommand = { _, _ -> },
@@ -927,7 +760,6 @@ private fun BridgeScreenPreview() {
             onColorTempCommit = {},
             onColorTempPresetClick = {},
             onModePresetClick = {},
-            onVadPresetClick = {},
             onSaveDeviceConfig = { _, _ -> },
             onResetDeviceConfig = {}
         )
@@ -940,10 +772,11 @@ private fun BridgeScreenLargeFontPreview() {
     MijiaMeshBridgeTheme {
         BridgeScreen(
             uiState = BridgeUiState(
-                statusMessage = "已设置小爱尾静音停顿：1.6 秒",
+                statusMessage = "已就绪，请点击检查状态",
                 connected = false,
                 coreReady = true
             ),
+            onOpenVoiceCenter = {},
             onPingClick = {},
             onDisconnectClick = {},
             onPowerCommand = { _, _ -> },
@@ -954,7 +787,6 @@ private fun BridgeScreenLargeFontPreview() {
             onColorTempCommit = {},
             onColorTempPresetClick = {},
             onModePresetClick = {},
-            onVadPresetClick = {},
             onSaveDeviceConfig = { _, _ -> },
             onResetDeviceConfig = {}
         )

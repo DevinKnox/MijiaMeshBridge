@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class BridgeViewModel(
     private val repository: BridgeRepository
@@ -28,21 +27,9 @@ class BridgeViewModel(
     val uiState: StateFlow<BridgeUiState> = _uiState.asStateFlow()
 
     private val commandRequests = Channel<BridgeCommandRequest>(capacity = Channel.BUFFERED)
-    private val vadSaveRequests = Channel<VadPreset>(capacity = Channel.CONFLATED)
     private val deviceSaveRequests = Channel<BridgeConfigProvider.DeviceConfig>(capacity = Channel.CONFLATED)
 
     init {
-        viewModelScope.launch {
-            repository.observeVadConfig().collect { cfg ->
-                _uiState.update {
-                    it.copy(
-                        vadEnabled = cfg.enabled,
-                        vadTailMs = cfg.tailMs,
-                        vadHeadMs = cfg.headMs
-                    )
-                }
-            }
-        }
 
         viewModelScope.launch {
             repository.observeDeviceConfig().collect { cfg ->
@@ -53,24 +40,6 @@ class BridgeViewModel(
                         targetName = if (cfg.isManual) cfg.name else state.targetName,
                         targetModel = if (cfg.isManual) cfg.model else state.targetModel,
                         isManualDeviceConfig = cfg.isManual
-                    )
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            vadSaveRequests.receiveAsFlow().collect { preset ->
-                repository.saveVadConfig(preset.enabled, preset.tailMs)
-                val feedback = if (preset.enabled) {
-                    val sec = String.format(Locale.US, "%.1f", preset.tailMs / 1000.0)
-                    "已设置小爱尾静音停顿：${sec} 秒（下次语音唤醒生效，免重启小爱）"
-                } else {
-                    "已关闭慢语速 VAD 延长，恢复小爱默认判定（下次语音唤醒生效）"
-                }
-                _uiState.update {
-                    it.copy(
-                        isError = false,
-                        statusMessage = feedback
                     )
                 }
             }
@@ -218,10 +187,6 @@ class BridgeViewModel(
         val clamped = preset.kelvin.coerceIn(2700, 6500)
         _uiState.update { it.copy(colorTempKelvin = clamped) }
         sendCommand(label = preset.label, cmd = "colortemp", value = clamped, turnOnFirst = true)
-    }
-
-    fun selectVadPreset(preset: VadPreset) {
-        vadSaveRequests.trySend(preset)
     }
 
     fun saveDeviceConfig(did: String, mac: String) {

@@ -9,19 +9,24 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import dev.devinknox.mijiameshbridge.voice.model.VoiceCommandConfigCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Hook com.miui.voiceassist 的 OperationManager.onInstruction，
@@ -47,6 +52,17 @@ object XiaoAiHook {
     )
     private val voiceCommandChannel = Channel<VoiceBridgeTask>(capacity = 16)
     private val collectorStarted = AtomicBoolean(false)
+    private val rulesCollectorStarted = AtomicBoolean(false)
+    private val rulesRefreshTriggers = MutableSharedFlow<Context>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+
+    @Volatile
+    private var loadedRulesVersion: Long = -1L
+
+    private val RULES_REFRESH_THROTTLE = 1.seconds
 
     private const val DIALOG_EXPIRE_MS = 15_000L
     private const val MAX_DIALOG_CACHE = 32
@@ -62,6 +78,7 @@ object XiaoAiHook {
         }
         log("Initializing XiaoAiHook in process: ${lpparam.processName}")
         ensureVoiceCollectorStarted()
+        ensureVoiceRulesSyncStarted(lpparam.classLoader)
         try {
             val opMgrCls = XposedHelpers.findClass(
                 "com.xiaomi.voiceassistant.instruction.base.OperationManager",
@@ -98,28 +115,72 @@ object XiaoAiHook {
         }
     }
 
+    private fun ensureVoiceRulesSyncStarted(initialCl: ClassLoader) {
+        if (!rulesCollectorStarted.compareAndSet(false, true)) return
+        xiaoAiScope.launch {
+            for (attempt in 0 until 12) {
+                val ctx = resolveContext(initialCl)
+                if (ctx != null && fetchVoiceRules(ctx)) break
+                delay(250.milliseconds)
+            }
+            rulesRefreshTriggers
+                .conflate()
+                .collect { ctx ->
+                    delay(RULES_REFRESH_THROTTLE)
+                    fetchVoiceRules(ctx)
+                }
+        }
+    }
+
+    fun onRemoteVoiceRulesVersion(context: Context, remoteVersion: Long) {
+        if (remoteVersion != loadedRulesVersion) {
+            rulesRefreshTriggers.tryEmit(context)
+        }
+    }
+
+    private fun fetchVoiceRules(ctx: Context): Boolean {
+        return try {
+            val res = ctx.contentResolver.call(
+                Uri.parse(BridgeConfigProvider.PROVIDER_URI),
+                BridgeConfigProvider.METHOD_GET_VOICE_RULES,
+                null,
+                null
+            ) ?: return false
+            val ver = res.getLong(BridgeConfigProvider.KEY_VOICE_RULES_VERSION, 0L)
+            val json = res.getString(BridgeConfigProvider.KEY_VOICE_RULES_JSON)
+            if (json.isNullOrBlank()) return false
+            if (ver == loadedRulesVersion && loadedRulesVersion >= 0L) return true
+            val parsed = VoiceCommandConfigCodec.fromJsonString(json)
+            if (parsed.isSuccess) {
+                val cfg = parsed.getOrThrow()
+                LampCommandParser.updateActiveConfig(cfg)
+                loadedRulesVersion = ver
+                log("Loaded voice rules v$ver (rules=${cfg.rules.size})")
+                true
+            } else {
+                log("Invalid remote voice rules v$ver: ${parsed.exceptionOrNull()?.message}")
+                false
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun handleOnInstruction(cl: ClassLoader, param: XC_MethodHook.MethodHookParam) {
         val opMgr = param.thisObject ?: return
         val instructions = param.args[0] as? Array<*> ?: return
         if (instructions.isEmpty()) return
 
-        var queryText: String? = null
-        var dialogId: String? = null
-        runCatching {
-            val qInfo = XposedHelpers.callMethod(opMgr, "getQueryInfo")
-            if (qInfo != null) {
-                queryText = XposedHelpers.callMethod(qInfo, "getQueryText") as? String
-                dialogId = XposedHelpers.callMethod(qInfo, "getDialogId") as? String
-            }
-        }
-        if (dialogId.isNullOrBlank()) {
-            dialogId = extractInstructionDialogId(instructions[0])
-        }
-
         val fullNames = ArrayList<String>(instructions.size)
         var hasReplyOrAction = false
+        var insDialogId: String? = null
         for (ins in instructions) {
             if (ins == null) continue
+            if (insDialogId.isNullOrBlank()) {
+                insDialogId = extractInstructionDialogId(ins)?.takeIf { it.isNotBlank() }
+            }
             val fullName = runCatching {
                 XposedHelpers.callMethod(ins, "getFullName") as? String
             }.getOrNull() ?: continue
@@ -129,8 +190,32 @@ object XiaoAiHook {
             }
         }
 
+        var qDialogId: String? = null
+        var qText: String? = null
+        runCatching {
+            val qInfo = XposedHelpers.callMethod(opMgr, "getQueryInfo")
+            if (qInfo != null) {
+                qDialogId = (XposedHelpers.callMethod(qInfo, "getDialogId") as? String)?.takeIf { it.isNotBlank() }
+                qText = XposedHelpers.callMethod(qInfo, "getQueryText") as? String
+            }
+        }
+
+        val dialogId = insDialogId ?: qDialogId
+        var queryText = if (!dialogId.isNullOrBlank()) {
+            runCatching {
+                XposedHelpers.callMethod(opMgr, "getQueryByDialogId", dialogId) as? String
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        if (queryText.isNullOrBlank() &&
+            (insDialogId.isNullOrBlank() || qDialogId.isNullOrBlank() || qDialogId == insDialogId)
+        ) {
+            queryText = qText
+        }
+
         val cacheKey = if (!dialogId.isNullOrBlank()) {
-            dialogId!!
+            dialogId
         } else {
             "anon_${queryText.orEmpty().hashCode()}_${System.currentTimeMillis() / 4000L}"
         }
@@ -156,7 +241,12 @@ object XiaoAiHook {
         }.getOrNull()
 
         val commands = LampCommandParser.parseAll(queryText, cloudJson)
-        if (commands.isEmpty()) return
+        if (commands.isEmpty()) {
+            if (LampCommandParser.hasCloudOfflineHint(cloudJson)) {
+                log("Pass-through unparsed query with cloud offline hint: dialogId=$cacheKey queryLen=${queryText?.length ?: 0} names=$fullNames")
+            }
+            return
+        }
 
         // 原子校验并占位，消除解析与分发之间并发流式分片带来的竞态
         if (!tryClaimDialog(cacheKey)) {
@@ -211,6 +301,12 @@ object XiaoAiHook {
                 putString("cmd", parsed.cmd)
                 putInt("value", parsed.value)
                 putBoolean("turn_on_first", parsed.turnOnFirst)
+                if (parsed.cmd == "raw") {
+                    putInt("siid", parsed.siid)
+                    putInt("piid", parsed.piid)
+                    putInt("pm_len", parsed.pmLen)
+                    putInt("op_code", parsed.opCode)
+                }
                 if (targetMac.isNotEmpty()) putString("mac", targetMac)
                 if (targetDid.isNotEmpty()) putString("did", targetDid)
             }

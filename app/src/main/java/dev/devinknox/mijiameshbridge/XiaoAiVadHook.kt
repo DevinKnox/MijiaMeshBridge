@@ -246,6 +246,10 @@ object XiaoAiVadHook {
                 _vadConfig.value = newCfg
                 log("Loaded config: enabled=${newCfg.enabled}, tail=${newCfg.tailMs}ms, head=${newCfg.headMs}ms")
             }
+            val rulesVersion = res.getLong(BridgeConfigProvider.KEY_VOICE_RULES_VERSION, -1L)
+            if (rulesVersion >= 0L) {
+                XiaoAiHook.onRemoteVoiceRulesVersion(ctx, rulesVersion)
+            }
             return true
         } catch (ce: CancellationException) {
             throw ce

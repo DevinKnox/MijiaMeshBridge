@@ -33,23 +33,35 @@ class BridgeConfigProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method != METHOD_GET_CONFIG) {
-            return null
-        }
         val ctx = context ?: return null
         if (!isAuthorizedCaller(ctx)) {
             return null
         }
-        val vadCfg = loadVadConfig(ctx)
-        val deviceCfg = loadDeviceConfig(ctx)
-        return Bundle().apply {
-            putBoolean(KEY_VAD_ENABLED, vadCfg.enabled)
-            putInt(KEY_VAD_TAIL_MS, vadCfg.tailMs)
-            putInt(KEY_VAD_HEAD_MS, vadCfg.headMs)
-            putString(KEY_TARGET_DID, deviceCfg.did)
-            putString(KEY_TARGET_MAC, deviceCfg.mac)
-            putString(KEY_TARGET_NAME, deviceCfg.name)
-            putString(KEY_TARGET_MODEL, deviceCfg.model)
+        return when (method) {
+            METHOD_GET_CONFIG -> {
+                val vadCfg = loadVadConfig(ctx)
+                val deviceCfg = loadDeviceConfig(ctx)
+                val rulesVersion = loadVoiceRulesVersion(ctx)
+                Bundle().apply {
+                    putBoolean(KEY_VAD_ENABLED, vadCfg.enabled)
+                    putInt(KEY_VAD_TAIL_MS, vadCfg.tailMs)
+                    putInt(KEY_VAD_HEAD_MS, vadCfg.headMs)
+                    putLong(KEY_VOICE_RULES_VERSION, rulesVersion)
+                    putString(KEY_TARGET_DID, deviceCfg.did)
+                    putString(KEY_TARGET_MAC, deviceCfg.mac)
+                    putString(KEY_TARGET_NAME, deviceCfg.name)
+                    putString(KEY_TARGET_MODEL, deviceCfg.model)
+                }
+            }
+            METHOD_GET_VOICE_RULES -> {
+                val rulesVersion = loadVoiceRulesVersion(ctx)
+                val rulesJson = dev.devinknox.mijiameshbridge.voice.VoiceConfigStore.readRawJson(ctx)
+                Bundle().apply {
+                    putLong(KEY_VOICE_RULES_VERSION, rulesVersion)
+                    putString(KEY_VOICE_RULES_JSON, rulesJson)
+                }
+            }
+            else -> null
         }
     }
 
@@ -89,11 +101,15 @@ class BridgeConfigProvider : ContentProvider() {
         const val AUTHORITY = "dev.devinknox.mijiameshbridge.config"
         const val PROVIDER_URI = "content://$AUTHORITY"
         const val METHOD_GET_CONFIG = "get_config"
+        const val METHOD_GET_VOICE_RULES = "get_voice_rules"
 
         const val PREFS_NAME = "bridge_prefs"
         const val KEY_VAD_ENABLED = "vad_extend_enabled"
         const val KEY_VAD_TAIL_MS = "vad_tail_ms"
         const val KEY_VAD_HEAD_MS = "vad_head_ms"
+
+        const val KEY_VOICE_RULES_VERSION = "voice_rules_version"
+        const val KEY_VOICE_RULES_JSON = "voice_rules_json"
 
         const val KEY_TARGET_DID = "target_did"
         const val KEY_TARGET_MAC = "target_mac"
@@ -103,6 +119,19 @@ class BridgeConfigProvider : ContentProvider() {
         const val DEFAULT_VAD_ENABLED = true
         const val DEFAULT_VAD_TAIL_MS = 1600
         const val DEFAULT_VAD_HEAD_MS = 8000
+
+        fun loadVoiceRulesVersion(context: Context): Long {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getLong(KEY_VOICE_RULES_VERSION, 0L)
+        }
+
+        @Synchronized
+        fun bumpVoiceRulesVersion(context: Context): Long {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val next = maxOf(System.currentTimeMillis(), prefs.getLong(KEY_VOICE_RULES_VERSION, 0L) + 1L)
+            prefs.edit().putLong(KEY_VOICE_RULES_VERSION, next).commit()
+            return next
+        }
 
         fun loadVadConfig(context: Context): VadConfig {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
