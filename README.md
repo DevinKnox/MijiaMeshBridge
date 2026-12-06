@@ -41,7 +41,7 @@
 
 模块通过 LSPosed 在小爱同学下发指令阶段拦截离线报错与误触网页搜索的色温请求，经两跳授权 IPC 转发至米家主进程，并复用米家本地蓝牙安全通道直连写入；设备标识（`DID`/`MAC`）支持运行时从米家缓存自动识别或在应用内配置，设备密钥仅在米家进程运行时动态读取，源码与安装包内不硬编码任何个人设备标识或凭据。同时通过本地 VAD 参数覆写延长慢语速停顿窗口，全部异步链路基于 Kotlin Coroutines + Flow 实现。
 
-如需自行本地编译（需 JDK 17），在项目根目录执行 `./gradlew assembleDebug`（Windows 为 `.\gradlew.bat assembleDebug`）即可。更多跨进程架构、协议细节与宿主适配说明请参阅 [开发说明文档](doc/DEVELOPMENT.md)。
+如需自行本地编译（需 JDK 17），在项目根目录执行 `./gradlew assembleRelease`（Windows 为 `.\gradlew.bat assembleRelease`）即可。更多跨进程架构、协议细节与宿主适配说明请参阅 [开发说明文档](doc/DEVELOPMENT.md)。
 
 ---
 

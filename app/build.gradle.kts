@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+fun readSigningOpt(key: String): String {
+    return (providers.gradleProperty(key).orNull ?: System.getenv(key)).orEmpty().trim()
+}
+
 android {
     namespace = "dev.devinknox.mijiameshbridge"
     compileSdk = 34
@@ -20,6 +24,21 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        create("release") {
+            val storePath = readSigningOpt("RELEASE_KEYSTORE_PATH")
+            if (storePath.isNotEmpty()) {
+                val ksFile = file(storePath)
+                if (ksFile.isFile) {
+                    storeFile = ksFile
+                    storePassword = readSigningOpt("RELEASE_KEYSTORE_PASSWORD")
+                    keyAlias = readSigningOpt("RELEASE_KEY_ALIAS")
+                    keyPassword = readSigningOpt("RELEASE_KEY_PASSWORD")
+                }
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -27,7 +46,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 启用代码与资源压缩，同时在无正式密钥环境变量时回退调试签名以便直接安装
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+                ?: signingConfigs.getByName("debug")
         }
     }
 }

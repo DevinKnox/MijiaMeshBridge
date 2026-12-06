@@ -105,4 +105,4 @@
 
 - **宿主升级核对**：米家升级后需核对 `MijiaStateProvider`、`WidgetMainProcessContentProvider`、`CoreApi` (`Oooo000`/`OoooOo0`/`OooO`)、`o00O0O`、`BleConnectOptions`、`_m_j.mi3`/`_m_j.l80`；小爱升级后需核对 `OperationManager` 及上述 5 处 VAD 混淆目标。
 - **扩展更多蓝牙设备（规划中）**：米家本地 MMKV 已缓存账号全量设备的元数据与 `token`，`spec_support_cache_v5` 已缓存对应 gzip 压缩 MIoT Spec JSON。后续可据此生成动态 Compose 控件（开关/滑块/选项芯片/按钮），标准 MIoT BLE 设备统一复用 `bleSpecOperation`，私有 GATT 型号通过协议适配器接入。
-- **本地验证**：构建与单元测试 `./gradlew testDebugUnitTest assembleDebug`；实机日志 `adb logcat -s MijiaMeshBridge:I`。
+- **本地与 CI 构建**：本地单元测试与 Release 构建 `./gradlew testReleaseUnitTest assembleRelease`；CI 启用 R8 代码与资源压缩（`proguard-rules.pro` 保留 Xposed 入口与 Hook 类），并支持通过 GitHub Secrets（`RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）配置固定正式签名密钥（未配置时自动回退调试签名保证产物可直接安装）；实机日志 `adb logcat -s MijiaMeshBridge:I`。
