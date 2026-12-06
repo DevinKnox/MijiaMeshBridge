@@ -130,7 +130,7 @@ jobs:
           fi
           VERIFY_OUT=$("$APKSIGNER" verify --print-certs "$APK_OUT")
           echo "$VERIFY_OUT"
-          CERT_SHA256=$(echo "$VERIFY_OUT" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}')
+          CERT_SHA256=$(echo "$VERIFY_OUT" | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]')
           echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
 
           unzip -l "$APK_OUT" | grep -E '(assets/xposed_init|classes.*\.dex)'
