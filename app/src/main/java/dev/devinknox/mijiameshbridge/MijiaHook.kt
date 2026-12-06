@@ -54,6 +54,7 @@ object MijiaHook {
     private const val CONNECT_STATUS_CONNECTED = 2
     private val IDLE_DISCONNECT_TIMEOUT = 5.minutes
     private const val REQUEST_TIMEOUT_MS = 26_000L
+    private val RECONNECT_RETRY_CODES = setOf(-1, -6, -7, -8, -18, -28, -32)
 
     private data class ResolvedDevice(
         val did: String,
@@ -816,8 +817,9 @@ object MijiaHook {
         plainFrame: ByteArray,
         deadlineElapsedMs: Long
     ): Pair<Int, String> {
+        var reconnected = false
         var encResult = securityChipEncryptOnce(cl, btMgr, mac, plainFrame)
-        if (encResult.first in setOf(-6, -8, -32, -1) &&
+        if (encResult.first in RECONNECT_RETRY_CODES &&
             SystemClock.elapsedRealtime() + 2_000L < deadlineElapsedMs
         ) {
             log("securityChipEncrypt returned ${encResult.first}, forcing reconnect and retry")
@@ -825,16 +827,17 @@ object MijiaHook {
             if (reConn.first != 0) {
                 return reConn
             }
+            reconnected = true
             encResult = securityChipEncryptOnce(cl, btMgr, mac, plainFrame)
         }
 
-        val encBytes = encResult.second
+        var encBytes = encResult.second
         if (encResult.first != 0 || encBytes == null) {
             val errCode = if (encResult.first != 0) encResult.first else -9
             return errCode to "encrypt failed: ${codeToString(cl, errCode)}"
         }
 
-        val writeCode = writeNoRspOnce(
+        var writeCode = writeNoRspOnce(
             cl,
             btMgr,
             mac,
@@ -842,6 +845,30 @@ object MijiaHook {
             BridgeProtocol.UUID_CHAR_WRITE,
             encBytes
         )
+        if (writeCode in RECONNECT_RETRY_CODES &&
+            !reconnected &&
+            SystemClock.elapsedRealtime() + 2_000L < deadlineElapsedMs
+        ) {
+            log("writeNoRsp returned $writeCode, forcing reconnect and retry")
+            val reConn = ensureConnected(cl, btMgr, mac, did, token, forceReconnect = true, deadlineElapsedMs)
+            if (reConn.first != 0) {
+                return reConn
+            }
+            encResult = securityChipEncryptOnce(cl, btMgr, mac, plainFrame)
+            encBytes = encResult.second
+            if (encResult.first != 0 || encBytes == null) {
+                val errCode = if (encResult.first != 0) encResult.first else -9
+                return errCode to "encrypt failed after reconnect: ${codeToString(cl, errCode)}"
+            }
+            writeCode = writeNoRspOnce(
+                cl,
+                btMgr,
+                mac,
+                BridgeProtocol.UUID_SERVICE,
+                BridgeProtocol.UUID_CHAR_WRITE,
+                encBytes
+            )
+        }
         return if (writeCode == 0) {
             0 to "ok"
         } else {
